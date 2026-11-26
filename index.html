@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>LoRa Salas</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="theme-color" content="#000000">
+<style>
+  /* Layout: lista de salas (esquerda) + conversa (direita); em tela estreita, uma por vez. */
+  :root {
+    --bg: #000000;
+    --surface: #0b0d10;
+    --surface-2: #14181d;
+    --line: #20262d;
+    --fg: #e8ecf0;
+    --dim: #8b95a1;
+    --accent: #2dd4bf;
+    --accent-ink: #022b27;
+    --mine: #0d3b37;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --good: #5eead4;
+    --font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 var(--font);
+    padding-left: max(0px, env(safe-area-inset-left, 0px));
+    padding-right: max(0px, env(safe-area-inset-right, 0px));
+    overflow: hidden;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .app { height: 100%; display: grid; grid-template-columns: minmax(280px, 360px) 1fr; min-width: 0; }
+  .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+  .pane.list { border-right: 1px solid var(--line); }
+
+  .bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface); min-height: 54px; }
+  .bar h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .01em; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.on { background: var(--good); box-shadow: 0 0 8px var(--good); }
+  .dot.wait { background: var(--warn); }
+  .status { font-size: 12px; color: var(--dim); }
+  .btn { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  .btn:hover { border-color: #33404b; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650; }
+  .btn.danger { color: var(--bad); }
+  .btn.icon { padding: 8px 10px; line-height: 1; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .rooms { flex: 1; overflow-y: auto; min-height: 0; }
+  .room { display: flex; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); cursor: pointer; align-items: center; background: none; width: 100%; text-align: left; border-left: 0; border-right: 0; border-top: 0; border-radius: 0; }
+  .room:hover, .room.sel { background: var(--surface-2); }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: #17323a; color: var(--good); display: grid; place-items: center; font-weight: 650; flex: none; }
+  .room .txt { flex: 1; min-width: 0; }
+  .room .name { font-weight: 600; }
+  .room .prev { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 12px; border-radius: 999px; padding: 2px 8px; min-width: 22px; text-align: center; }
+  .queue { color: var(--warn); font-size: 11px; }
+  .empty { color: var(--dim); padding: 28px 18px; text-align: center; }
+  .foot { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface); padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .foot .btn { flex: 1; }
+
+  .msgs { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .msg { max-width: min(78%, 560px); padding: 7px 10px 5px; border-radius: 12px; background: var(--surface-2); align-self: flex-start; overflow-wrap: anywhere; }
+  .msg.mine { background: var(--mine); align-self: flex-end; }
+  .msg .who { font-size: 12px; font-weight: 650; color: var(--warn); margin-bottom: 1px; }
+  .msg .meta { display: flex; gap: 6px; justify-content: flex-end; align-items: center; font-size: 11px; color: var(--dim); margin-top: 2px; }
+  .tick { width: 18px; height: 11px; }
+  .tick path { fill: none; stroke: var(--dim); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .tick.done path { stroke: var(--good); }
+  .tick.wait circle { fill: none; stroke: var(--dim); stroke-width: 1.4; }
+  .composer { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface); align-items: flex-end; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .composer textarea { flex: 1; min-width: 0; resize: none; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; max-height: 120px; }
+  .count { font-size: 11px; color: var(--dim); text-align: right; padding: 0 16px 6px; background: var(--surface); }
+  .count.max { color: var(--bad); }
+  .placeholder { margin: auto; color: var(--dim); text-align: center; padding: 24px; max-width: 420px; }
+
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: grid; place-items: center; padding: 16px; z-index: 20; }
+  .modal { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; width: min(440px, 100%); max-height: 90%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .modal h2 { margin: 0; font-size: 17px; }
+  .modal label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); }
+  .modal input, .modal select { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--fg); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row > * { flex: 1; }
+  .tabs { display: flex; gap: 6px; }
+  .tabs .btn { flex: 1; }
+  .tabs .btn.on { border-color: var(--accent); color: var(--good); }
+  .cred { font: 600 22px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; background: var(--surface-2); border-radius: 10px; padding: 10px 14px; user-select: all; }
+  .note { font-size: 12.5px; color: var(--dim); }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); background: #1c2229; border: 1px solid var(--line); padding: 9px 14px; border-radius: 12px; z-index: 30; max-width: 92%; }
+  .toast.err { border-color: var(--bad); color: var(--bad); }
+  .back { display: none; }
+
+  @media (max-width: 800px) {
+    .app { grid-template-columns: 1fr; }
+    .app[data-view="list"] .pane.chat { display: none; }
+    .app[data-view="chat"] .pane.list { display: none; }
+    .back { display: inline-block; }
+    .msg { max-width: 88%; }
+  }
+  @media (prefers-reduced-motion: no-preference) { .overlay, .toast { animation: fade .15s ease-out; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+</style>
+
+</head><body>
+<div class="app" id="app" data-view="list">
+  <section class="pane list" aria-label="Lista de Salas">
+    <div class="bar">
+      <span class="dot" id="dot"></span>
+      <h1>Lista de Salas</h1>
+      <button class="btn icon" id="btnConn" type="button">Conectar</button>
+      <button class="btn icon" id="btnCfg" type="button" aria-label="Configurações" disabled>⚙</button>
+    </div>
+    <div class="status" id="status" style="padding:6px 14px">Desconectado</div>
+    <div class="rooms" id="rooms"></div>
+    <div class="foot">
+      <button class="btn primary" id="btnNew" type="button" disabled>+ Sala</button>
+      <button class="btn" id="btnDemo" type="button">Testar sem Cardputer</button>
+    </div>
+  </section>
+
+  <section class="pane chat" aria-label="Conversa">
+    <div class="bar">
+      <button class="btn icon back" id="btnBack" type="button" aria-label="Voltar">←</button>
+      <h1 id="chatTitle">Salas</h1>
+      <button class="btn icon" id="btnShare" type="button" hidden>Login/senha</button>
+      <button class="btn icon danger" id="btnDel" type="button" hidden>Apagar</button>
+    </div>
+    <div class="msgs" id="msgs"></div>
+    <div class="count" id="count" hidden>0/200</div>
+    <form class="composer" id="composer" hidden>
+      <textarea id="input" rows="1" maxlength="200" placeholder="Mensagem (máx. 200 caracteres)" autocomplete="off"></textarea>
+      <button class="btn primary" id="btnSend" type="submit">Enviar</button>
+    </form>
+  </section>
+</div>
+
+<div id="layer"></div>
+
+<script>
+(() => {
+  const SVC = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  const RXC = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';   // página -> Cardputer
+  const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // Cardputer -> página
+  const $ = (id) => document.getElementById(id);
+  const PROFILES = ['Rápido (SF7, ~25 ms)', 'Médio (SF9, ~150 ms)', 'Longo (SF11, ~600 ms)'];
+
+  const S = {
+    link: null,            // { send(line), close() }
+    state: 'off',          // off | connecting | auth | on
+    rooms: new Map(),      // nome -> {name, unread, act, queue, preview}
+    cur: null,             // sala aberta
+    msgs: [],              // mensagens da sala aberta
+    loading: false,
+    info: { user: '', profile: 0, clockValid: false, clock: '' },
+    pin: '',
+    demo: false,
+  };
+
+  /* ---------- utilidades ---------- */
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function toast(text, err) {
+    const t = el('div', 'toast' + (err ? ' err' : ''), text);
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), err ? 4200 : 2400);
+  }
+  let audioCtx = null;
+  function beep() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 1100; g.gain.value = 0.06;
+      o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.12);
+      if (navigator.vibrate) navigator.vibrate(60);
+    } catch (e) {}
+  }
+  function setStatus(state, text) {
+    S.state = state;
+    $('status').textContent = text;
+    const d = $('dot'); d.className = 'dot' + (state === 'on' ? ' on' : state === 'off' ? '' : ' wait');
+    const on = state === 'on';
+    $('btnConn').textContent = state === 'off' ? 'Conectar' : 'Desconectar';
+    $('btnCfg').disabled = !on; $('btnNew').disabled = !on;
+    if (!on) { renderRooms(); }
+  }
+  function updateTitle() {
+    let n = 0; S.rooms.forEach((r) => (n += r.unread));
+    document.title = (n ? '(' + n + ') ' : '') + 'LoRa Salas';
+  }
+  const send = (line) => { if (S.link) S.link.send(line); };
+
+  /* ---------- lista de salas ---------- */
+  function renderRooms() {
+    const box = $('rooms');
+    box.textContent = '';
+    if (S.state !== 'on') {
+      box.appendChild(el('div', 'empty', 'Conecte ao Cardputer pelo Bluetooth para ver suas salas.'));
+      return;
+    }
+    const list = [...S.rooms.values()].sort((a, b) => b.act - a.act);
+    if (!list.length) { box.appendChild(el('div', 'empty', 'Nenhuma sala ainda. Toque em “+ Sala”.')); return; }
+    for (const r of list) {
+      const b = el('button', 'room' + (r.name === S.cur ? ' sel' : ''));
+      b.type = 'button';
+      b.appendChild(el('div', 'avatar', (r.name.match(/\d+/) || [r.name[0]])[0]));
+      const t = el('div', 'txt');
+      t.appendChild(el('div', 'name', r.name));
+      t.appendChild(el('div', 'prev', r.preview || 'Sem mensagens'));
+      b.appendChild(t);
+      const side = el('div'); side.style.textAlign = 'right';
+      if (r.unread) side.appendChild(el('div', 'badge', r.unread > 99 ? '99+' : String(r.unread)));
+      if (r.queue) side.appendChild(el('div', 'queue', r.queue + ' na fila'));
+      b.appendChild(side);
+      b.addEventListener('click', () => openRoom(r.name));
+      box.appendChild(b);
+    }
+    updateTitle();
+  }
+
+  /* ---------- conversa ---------- */
+  function tickSvg(status) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(ns, 'svg');
+    s.setAttribute('viewBox', '0 0 18 11'); s.setAttribute('class', 'tick' + (status >= 2 ? ' done' : status === 0 ? ' wait' : ''));
+    const add = (d) => { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); s.appendChild(p); };
+    if (status === 0) { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', 9); c.setAttribute('cy', 5.5); c.setAttribute('r', 3.6); s.appendChild(c); }
+    else if (status === 1) add('M5 5.8l2.6 2.6L13 2.4');
+    else { add('M1 5.8l2.6 2.6L10 2.4'); add('M6.5 5.8l2.6 2.6L16 2.4'); }
+    return s;
+  }
+  function renderMsgs(stick) {
+    const box = $('msgs');
+    const nearBottom = stick || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.textContent = '';
+    if (!S.cur) {
+      box.appendChild(el('div', 'placeholder', S.state === 'on' ? 'Escolha uma sala na lista.' : 'Toque em “Conectar” e escolha o seu Cardputer (LoRaSalas-XXXX).'));
+      return;
+    }
+    if (S.loading) { box.appendChild(el('div', 'placeholder', 'Carregando histórico…')); return; }
+    if (!S.msgs.length) box.appendChild(el('div', 'placeholder', 'Sem mensagens ainda. Escreva a primeira.'));
+    for (const m of S.msgs) {
+      const d = el('div', 'msg' + (m.mine ? ' mine' : ''));
+      if (!m.mine) d.appendChild(el('div', 'who', m.name));
+      d.appendChild(el('div', 'body', m.text));
+      const meta = el('div', 'meta');
+      meta.appendChild(el('span', '', m.hhmm));
+      if (m.mine) meta.appendChild(tickSvg(m.status));
+      d.appendChild(meta);
+      box.appendChild(d);
+    }
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+  }
+  function showChatChrome() {
+    const open = !!S.cur;
+    $('chatTitle').textContent = open ? S.cur : 'Salas';
+    $('btnShare').hidden = !open; $('btnDel').hidden = !open;
+    $('composer').hidden = !open; $('count').hidden = !open;
+  }
+  function openRoom(name) {
+    S.cur = name; S.msgs = []; S.loading = true;
+    const r = S.rooms.get(name); if (r) r.unread = 0;
+    $('app').dataset.view = 'chat';
+    showChatChrome(); renderMsgs(true); renderRooms();
+    send('O\t' + name);
+    $('input').focus({ preventScroll: true });
+  }
+  function closeRoom() {
+    if (S.cur) send('C');
+    S.cur = null; S.msgs = [];
+    $('app').dataset.view = 'list';
+    showChatChrome(); renderMsgs(); renderRooms();
+  }
+
+  /* ---------- protocolo ---------- */
+  const parseMsg = (f) => ({ id: f[2], mine: f[3] === '1', status: +f[4], hhmm: f[5], name: f[6], text: f.slice(7).join('\t') });
+  let pinResolve = null;
+  function onLine(line) {
+    const f = line.split('\t');
+    switch (f[0]) {
+      case 'AUTHOK':
+        setStatus('on', 'Conectado a ' + (f[1] || 'Cardputer'));
+        syncClock(); send('L');
+        break;
+      case 'AUTHERR':
+        toast('PIN: ' + (f[1] || 'incorreto'), true);
+        S.pin = ''; try { localStorage.removeItem('pin'); } catch (e) {}
+        askPin();
+        break;
+      case 'I':
+        S.info = { user: f[1], profile: +f[2], clockValid: f[3] === '1', clock: f[4] };
+        break;
+      case 'RS': S.rooms = new Map(); break;
+      case 'RE': renderRooms(); break;
+      case 'R': {
+        const prev = S.rooms.get(f[1]);
+        const r = { name: f[1], unread: +f[2], act: +f[3], queue: +f[4], preview: f.slice(5).join('\t') };
+        if (r.name === S.cur) r.unread = 0;
+        const grew = prev && r.unread > prev.unread;
+        S.rooms.set(r.name, r);
+        if (grew || (prev && r.act > prev.act && r.name !== S.cur && r.unread > 0)) beep();
+        renderRooms();
+        break;
+      }
+      case 'D':
+        S.rooms.delete(f[1]);
+        if (S.cur === f[1]) closeRoom();
+        renderRooms();
+        break;
+      case 'HS': if (f[1] === S.cur) { S.msgs = []; S.loading = true; } break;
+      case 'H': if (f[1] === S.cur) S.msgs.push(parseMsg(f)); break;
+      case 'HE': if (f[1] === S.cur) { S.loading = false; renderMsgs(true); } break;
+      case 'M':
+        if (f[1] === S.cur) {
+          S.msgs.push(parseMsg(f));
+          const m = S.msgs[S.msgs.length - 1];
+          if (!m.mine && (document.hidden)) beep();
+          renderMsgs(m.mine);
+        }
+        break;
+      case 'S':
+        if (f[1] === S.cur) {
+          const m = S.msgs.find((x) => x.id === f[2]);
+          if (m) { m.status = +f[3]; renderMsgs(); }
+        }
+        break;
+      case 'OK':
+        if (f[1] === 'NEW') showCreated(f[2], f[3], f[4], f[5] === '1');
+        if (f[1] === 'T') toast('Hora do Cardputer sincronizada: ' + f[2]);
+        break;
+      case 'CR': showCreds(f[1], f[2], f[3]); break;
+      case 'ERR': toast((f[2] || 'erro') + (f[1] && f[1] !== '?' ? ' (' + f[1] + ')' : ''), true); break;
+    }
+  }
+  function syncClock() {
+    const local = Math.floor(Date.now() / 1000) - new Date().getTimezoneOffset() * 60;
+    send('T\t' + local);
+  }
+
+  /* ---------- janelas ---------- */
+  function modal(build) {
+    const o = el('div', 'overlay'); const m = el('div', 'modal'); o.appendChild(m);
+    const close = () => o.remove();
+    o.addEventListener('mousedown', (e) => { if (e.target === o) close(); });
+    build(m, close); $('layer').appendChild(o);
+    const first = m.querySelector('input,select,button'); if (first) first.focus();
+    return close;
+  }
+  function askPin() {
+    modal((m, close) => {
+      m.appendChild(el('h2', '', 'PIN do Bluetooth'));
+      m.appendChild(el('div', 'note', 'O PIN de 6 dígitos aparece no Cardputer: Salas > Bluetooth.'));
+      const lab = el('label', '', 'PIN'); const inp = el('input'); inp.inputMode = 'numeric'; inp.maxLength = 6; inp.autocomplete = 'one-time-code'; inp.id = 'pinInput';
+      lab.appendChild(inp); m.appendChild(lab);
+      const rem = el('label'); rem.style.flexDirection = 'row'; rem.style.alignItems = 'center'; rem.style.gap = '8px';
+      const cb = el('input'); cb.type = 'checkbox'; cb.id = 'pinRem'; cb.checked = true; rem.appendChild(cb); rem.appendChild(document.createTextNode('Lembrar neste aparelho'));
+      m.appendChild(rem);
+      const row = el('div', 'row');
+      const ok = el('button', 'btn primary', 'Entrar'); ok.type = 'button';
+      const no = el('button', 'btn', 'Cancelar'); no.type = 'button';
+      row.append(no, ok); m.appendChild(row);
+      const go = () => {
+        if (!/^\d{6}$/.test(inp.value)) { toast('Digite os 6 dígitos', true); return; }
+        S.pin = inp.value;
+        if (cb.checked) { try { localStorage.setItem('pin', S.pin); } catch (e) {} }
+        close(); setStatus('auth', 'Autenticando…'); send('AUTH\t' + S.pin);
+      };
+      ok.addEventListener('click', go);
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+      no.addEventListener('click', () => { close(); disconnect(); });
+    });
+  }
+  function showCreds(room, login, pass) {
+    modal((m, close) => {
+      m.appendChild(el('h2', '', room));
+      m.appendChild(el('div', 'note', 'Quem digitar este login e senha entra na sala.'));
+      m.appendChild(el('div', 'cred', 'Login  ' + login));
+      m.appendChild(el('div', 'cred', 'Senha  ' + pass));
+      const b = el('button', 'btn', 'Copiar'); b.type = 'button';
+      b.addEventListener('click', () => {
+        const txt = room + '\nLogin: ' + login + '\nSenha: ' + pass;
+        (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Copiado'), () => toast('Selecione e copie manualmente', true));
+      });
+      const c = el('button', 'btn primary', 'Fechar'); c.type = 'button'; c.addEventListener('click', close);
+      const row = el('div', 'row'); row.append(b, c); m.appendChild(row);
+    });
+  }
+  function showCreated(room, login, pass, existed) {
+    document.querySelectorAll('.overlay').forEach((o) => o.remove());
+    showCreds(existed ? room + ' (já existia)' : room + ' criada', login, pass);
+  }
+  function newRoomModal() {
+    modal((m, close) => {
+      m.appendChild(el('h2', '', 'Nova sala'));
+      const tabs = el('div', 'tabs');
+      const t1 = el('button', 'btn on', 'Aleatória'); t1.type = 'button';
+      const t2 = el('button', 'btn', 'Login e senha'); t2.type = 'button';
+      tabs.append(t1, t2); m.appendChild(tabs);
+      const body = el('div'); body.style.display = 'flex'; body.style.flexDirection = 'column'; body.style.gap = '12px'; m.appendChild(body);
+      let mode = 0;
+      const draw = () => {
+        t1.classList.toggle('on', mode === 0); t2.classList.toggle('on', mode === 1);
+        body.textContent = '';
+        if (mode === 0) {
+          body.appendChild(el('div', 'note', 'O Cardputer gera um login e uma senha de 5 caracteres.'));
+        } else {
+          body.appendChild(el('div', 'note', 'Cria a sala ou entra em uma existente: 5 caracteres, só a-z e 0-9, com ao menos 1 letra e 1 número em cada.'));
+          for (const [id, lab] of [['nrLogin', 'Login'], ['nrPass', 'Senha']]) {
+            const l = el('label', '', lab); const i = el('input'); i.id = id; i.maxLength = 5; i.autocapitalize = 'none'; i.autocomplete = 'off'; i.spellcheck = false;
+            i.addEventListener('input', () => { i.value = i.value.toLowerCase().replace(/[^a-z0-9]/g, ''); });
+            l.appendChild(i); body.appendChild(l);
+          }
+        }
+      };
+      t1.addEventListener('click', () => { mode = 0; draw(); });
+      t2.addEventListener('click', () => { mode = 1; draw(); });
+      draw();
+      const row = el('div', 'row');
+      const no = el('button', 'btn', 'Cancelar'); no.type = 'button'; no.addEventListener('click', close);
+      const ok = el('button', 'btn primary', 'Confirmar'); ok.type = 'button';
+      ok.addEventListener('click', () => {
+        if (mode === 0) { send('NEW\t\t'); close(); return; }
+        const l = $('nrLogin').value, p = $('nrPass').value;
+        const valid = (s) => /^(?=.*\d)(?=.*[a-z])[a-z0-9]{5}$/.test(s);
+        if (!valid(l) || !valid(p)) { toast('Login e senha: 5 caracteres, com letra e número', true); return; }
+        send('NEW\t' + l + '\t' + p); close();
+      });
+      row.append(no, ok); m.appendChild(row);
+    });
+  }
+  function settingsModal() {
+    modal((m, close) => {
+      m.appendChild(el('h2', '', 'Configurações'));
+      const l1 = el('label', '', 'Nome de usuário (máx. 20)'); const u = el('input'); u.maxLength = 20; u.value = S.info.user; l1.appendChild(u); m.appendChild(l1);
+      const l2 = el('label', '', 'Velocidade das salas (igual nos dois Cardputers)'); const sel = el('select');
+      PROFILES.forEach((p, i) => { const o = el('option', '', p); o.value = i; sel.appendChild(o); });
+      sel.value = S.info.profile; l2.appendChild(sel); m.appendChild(l2);
+      m.appendChild(el('div', 'note', 'Hora do Cardputer: ' + (S.info.clockValid ? S.info.clock : 'não ajustada')));
+      const sync = el('button', 'btn', 'Sincronizar hora com este aparelho'); sync.type = 'button';
+      sync.addEventListener('click', syncClock); m.appendChild(sync);
+      const row = el('div', 'row');
+      const no = el('button', 'btn', 'Fechar'); no.type = 'button'; no.addEventListener('click', close);
+      const ok = el('button', 'btn primary', 'Salvar'); ok.type = 'button';
+      ok.addEventListener('click', () => {
+        const n = u.value.replace(/[\t:]/g, '').trim();
+        if (n && n !== S.info.user) send('N\t' + n);
+        if (+sel.value !== S.info.profile) send('P\t' + sel.value);
+        close();
+      });
+      row.append(no, ok); m.appendChild(row);
+    });
+  }
+  function confirmDelete() {
+    modal((m, close) => {
+      m.appendChild(el('h2', '', 'Apagar ' + S.cur + '?'));
+      m.appendChild(el('div', 'note', 'A sala sai do Cardputer. As mensagens ficam arquivadas no cartão SD.'));
+      const row = el('div', 'row');
+      const no = el('button', 'btn', 'Cancelar'); no.type = 'button'; no.addEventListener('click', close);
+      const ok = el('button', 'btn danger', 'Apagar'); ok.type = 'button';
+      ok.addEventListener('click', () => { send('DEL\t' + S.cur); close(); });
+      row.append(no, ok); m.appendChild(row);
+    });
+  }
+
+  /* ---------- Bluetooth (Web Bluetooth) ---------- */
+  let dev = null, rxChar = null, txChar = null, rxBuf = '', chain = Promise.resolve(), retry = 0, wantConn = false;
+  const dec = new TextDecoder(), enc = new TextEncoder();
+
+  function bleLink() {
+    return {
+      send(line) {
+        chain = chain.then(async () => {
+          if (!rxChar) return;
+          const data = enc.encode(line + '\n');
+          for (let i = 0; i < data.length; i += 100) {
+            const part = data.slice(i, i + 100);
+            if (rxChar.writeValueWithResponse) await rxChar.writeValueWithResponse(part); else await rxChar.writeValue(part);
+          }
+        }).catch((e) => console.warn('envio falhou', e));
+      },
+      close() { try { if (dev && dev.gatt.connected) dev.gatt.disconnect(); } catch (e) {} },
+    };
+  }
+  async function openGatt() {
+    const server = await dev.gatt.connect();
+    const svc = await server.getPrimaryService(SVC);
+    rxChar = await svc.getCharacteristic(RXC);
+    txChar = await svc.getCharacteristic(TXC);
+    rxBuf = '';
+    txChar.addEventListener('characteristicvaluechanged', (e) => {
+      rxBuf += dec.decode(e.target.value, { stream: true });
+      let i;
+      while ((i = rxBuf.indexOf('\n')) >= 0) {
+        const l = rxBuf.slice(0, i).replace(/\r$/, ''); rxBuf = rxBuf.slice(i + 1);
+        if (l) onLine(l);
+      }
+    });
+    await txChar.startNotifications();
+    S.link = bleLink();
+    retry = 0;
+    try { S.pin = S.pin || localStorage.getItem('pin') || ''; } catch (e) {}
+    if (S.pin) { setStatus('auth', 'Autenticando…'); send('AUTH\t' + S.pin); }
+    else { setStatus('auth', 'Digite o PIN'); askPin(); }
+  }
+  async function connectBle() {
+    if (!window.isSecureContext) { toast('Abra esta página por HTTPS para usar o Bluetooth.', true); return; }
+    if (!navigator.bluetooth) {
+      toast('Este navegador não tem Bluetooth Web. Use Chrome/Edge (Android, computador) ou Bluefy (iPhone/iPad).', true); return;
+    }
+    try {
+      wantConn = true;
+      setStatus('connecting', 'Escolha o Cardputer na lista…');
+      dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'LoRaSalas' }], optionalServices: [SVC] });
+      dev.addEventListener('gattserverdisconnected', onDrop);
+      setStatus('connecting', 'Conectando…');
+      await openGatt();
+    } catch (e) {
+      console.warn(e);
+      if (e && e.name === 'NotFoundError') { setStatus('off', 'Desconectado'); wantConn = false; return; }
+      toast('Não foi possível conectar: ' + (e.message || e), true);
+      setStatus('off', 'Desconectado'); wantConn = false;
+    }
+  }
+  async function onDrop() {
+    rxChar = txChar = null; S.link = null;
+    if (!wantConn) { setStatus('off', 'Desconectado'); return; }
+    for (; retry < 6 && wantConn; retry++) {
+      setStatus('connecting', 'Reconectando… (' + (retry + 1) + '/6)');
+      await new Promise((r) => setTimeout(r, 1500 + retry * 1000));
+      try { await openGatt(); return; } catch (e) { console.warn('reconexão', e); }
+    }
+    wantConn = false; setStatus('off', 'Conexão perdida');
+  }
+  function disconnect() {
+    wantConn = false;
+    if (S.link) S.link.close();
+    S.link = null; S.demo = false; S.cur = null; S.msgs = []; S.rooms = new Map();
+    $('app').dataset.view = 'list'; showChatChrome(); renderMsgs();
+    setStatus('off', 'Desconectado');
+  }
+
+  /* ---------- modo demonstração (sem Cardputer) ---------- */
+  function startDemo() {
+    S.demo = true; wantConn = false;
+    const rooms = [
+      { name: 'Sala 01', login: 'ab12c', pass: '9x8y7', unread: 0, act: 3, msgs: [
+        { id: 'a1', mine: false, status: 2, hhmm: '15:02', name: 'Marina', text: 'Chegou aí o sinal? Aqui está forte.' },
+        { id: 'a2', mine: true, status: 2, hhmm: '15:03', name: 'Eu', text: 'Chegou sim, bem rápido.' },
+        { id: 'a3', mine: true, status: 1, hhmm: '15:04', name: 'Eu', text: 'Mandei o arquivo de rotas.' } ] },
+      { name: 'Sala 02', login: 'k7m2p', pass: 'q4w8e', unread: 2, act: 5, msgs: [
+        { id: 'b1', mine: false, status: 2, hhmm: '14:40', name: 'Rafael', text: 'Estou na trilha, volto às 17h.' },
+        { id: 'b2', mine: false, status: 2, hhmm: '14:55', name: 'Rafael', text: 'Sem sinal de celular por aqui, só o LoRa.' } ] },
+    ];
+    const dsend = (l, ms) => setTimeout(() => onLine(l), ms || 20);
+    const pushRoom = (r) => dsend(['R', r.name, r.unread, r.act, r.msgs.filter((m) => m.mine && m.status < 2).length, (r.msgs.length ? r.msgs[r.msgs.length - 1].name + ': ' + r.msgs[r.msgs.length - 1].text : '')].join('\t'));
+    let cur = null, act = 10;
+    const hm = () => new Date().toTimeString().slice(0, 5);
+    S.link = {
+      close() {},
+      send(line) {
+        const f = line.split('\t');
+        if (f[0] === 'AUTH') { dsend('AUTHOK\tDemo (simulado)'); dsend('I\tVisitante\t0\t1\t' + hm()); }
+        else if (f[0] === 'L') { dsend('RS'); rooms.forEach(pushRoom); dsend('RE', 40); }
+        else if (f[0] === 'O') {
+          const r = rooms.find((x) => x.name === f[1]); if (!r) return; cur = r; r.unread = 0;
+          dsend('HS\t' + r.name); r.msgs.forEach((m) => dsend(['H', r.name, m.id, m.mine ? 1 : 0, m.status, m.hhmm, m.name, m.text].join('\t')));
+          dsend('HE\t' + r.name, 30); pushRoom(r);
+        }
+        else if (f[0] === 'C') cur = null;
+        else if (f[0] === 'S') {
+          const r = rooms.find((x) => x.name === f[1]); if (!r) return;
+          const m = { id: 'm' + Math.random().toString(16).slice(2, 10), mine: true, status: 0, hhmm: hm(), name: 'Eu', text: f[2] };
+          r.msgs.push(m); r.act = ++act; dsend(['M', r.name, m.id, 1, 0, m.hhmm, m.name, m.text].join('\t')); pushRoom(r);
+          setTimeout(() => { m.status = 1; onLine(['S', r.name, m.id, 1].join('\t')); }, 700);
+          setTimeout(() => { m.status = 2; onLine(['S', r.name, m.id, 2].join('\t')); pushRoom(r); }, 1800);
+        }
+        else if (f[0] === 'NEW') {
+          const n = 'Sala 0' + (rooms.length + 1), lg = f[1] || 'z3t9k', ps = f[2] || 'w5r1n';
+          rooms.push({ name: n, login: lg, pass: ps, unread: 0, act: ++act, msgs: [] });
+          dsend(['OK', 'NEW', n, lg, ps, 0].join('\t')); pushRoom(rooms[rooms.length - 1]);
+        }
+        else if (f[0] === 'DEL') { const i = rooms.findIndex((x) => x.name === f[1]); if (i >= 0) rooms.splice(i, 1); dsend('D\t' + f[1]); dsend('OK\tDEL'); }
+        else if (f[0] === 'CRED') { const r = rooms.find((x) => x.name === f[1]); if (r) dsend(['CR', r.name, r.login, r.pass].join('\t')); }
+        else if (f[0] === 'T') { dsend('OK\tT\t' + hm()); }
+      },
+    };
+    setStatus('auth', 'Demonstração'); S.link.send('AUTH\t123456');
+    setTimeout(() => {   // chega uma mensagem nova na Sala 02
+      const r = rooms[1]; if (!r || !S.demo) return;
+      const m = { id: 'n1', mine: false, status: 2, hhmm: hm(), name: 'Rafael', text: 'Cheguei no mirante!' };
+      r.msgs.push(m); r.unread++; r.act = ++act;
+      if (cur === r) { r.unread = 0; onLine(['M', r.name, m.id, 0, 2, m.hhmm, m.name, m.text].join('\t')); }
+      pushRoom(r);
+    }, 6000);
+  }
+
+  /* ---------- eventos ---------- */
+  $('btnConn').addEventListener('click', () => { if (S.state === 'off') connectBle(); else disconnect(); });
+  $('btnDemo').addEventListener('click', () => { if (S.state === 'off') startDemo(); else toast('Desconecte antes de abrir a demonstração.'); });
+  $('btnNew').addEventListener('click', newRoomModal);
+  $('btnCfg').addEventListener('click', settingsModal);
+  $('btnBack').addEventListener('click', closeRoom);
+  $('btnShare').addEventListener('click', () => send('CRED\t' + S.cur));
+  $('btnDel').addEventListener('click', confirmDelete);
+  const input = $('input');
+  const fit = () => {
+    input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+    const n = input.value.length; const c = $('count'); c.textContent = n + '/200'; c.classList.toggle('max', n >= 200);
+  };
+  input.addEventListener('input', () => { input.value = input.value.replace(/[\r\n\t]/g, ' ').replace(/[^\x20-\x7E]/g, ''); fit(); });
+  const submit = () => {
+    const t = input.value.trim();
+    if (!t || !S.cur) return;
+    send('S\t' + S.cur + '\t' + t);
+    input.value = ''; fit();
+  };
+  $('composer').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
+  document.addEventListener('visibilitychange', updateTitle);
+  setInterval(() => { if (S.state === 'on') syncClock(); }, 10 * 60 * 1000);   // mantém a hora do Cardputer certa
+
+  showChatChrome(); renderRooms(); renderMsgs(); setStatus('off', 'Desconectado');
+  if (!navigator.bluetooth) $('status').textContent = 'Desconectado · este navegador não tem Bluetooth Web (use Chrome, Edge ou Bluefy)';
+})();
+</script>
+
+</body></html>
